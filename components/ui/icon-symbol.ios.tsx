@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import { SymbolViewProps, SymbolWeight } from 'expo-symbols';
-import { StyleProp, ImageStyle } from 'react-native';
+import { ImageStyle, StyleProp } from 'react-native';
 
 // Use the same icon everywhere in the app.
 const APP_ICON = require('../../assets/images/icon.png');

@@ -8,6 +8,8 @@ import {
     ViewStyle,
 } from 'react-native';
 
+import { useColorScheme } from '@/hooks/use-color-scheme';
+
 import { useThemeColor } from '@/hooks/use-theme-color';
 
 export function PrimaryButton({
@@ -25,7 +27,9 @@ export function PrimaryButton({
   style?: StyleProp<ViewStyle>;
 }>) {
   const isDisabled = Boolean(disabled || loading);
+  const colorScheme = useColorScheme();
   const tintColor = useThemeColor({}, 'tint');
+  const textThemeColor = useThemeColor({}, 'text');
 
   const resolvedVariant = variant ?? 'solid';
   const buttonStyle =
@@ -33,8 +37,13 @@ export function PrimaryButton({
       ? { backgroundColor: tintColor }
       : { backgroundColor: 'transparent', borderWidth: 1, borderColor: tintColor };
 
-  const textColor = resolvedVariant === 'solid' ? '#fff' : tintColor;
-  const spinnerColor = resolvedVariant === 'solid' ? '#fff' : tintColor;
+  const textColor =
+    resolvedVariant === 'solid'
+      ? '#fff'
+      : colorScheme === 'dark'
+        ? textThemeColor
+        : tintColor;
+  const spinnerColor = textColor;
 
   return (
     <Pressable

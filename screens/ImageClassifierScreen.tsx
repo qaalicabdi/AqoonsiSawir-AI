@@ -91,6 +91,8 @@ export default function ImageClassifierScreen({
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<ImageAnalysisResult | null>(null);
 
+  const hasDataToReset = Boolean(imageUri || imageBase64 || imageMimeType || result);
+
   const resultAnim = useRef(new Animated.Value(0)).current;
   // Used only for subtle scale animation; preview container should always be visible.
   const previewAnim = useRef(new Animated.Value(0)).current;
@@ -186,6 +188,17 @@ export default function ImageClassifierScreen({
 
   function onSelectImage() {
     setIsImageSourceModalOpen(true);
+  }
+
+  function onReset() {
+    if (isPreviewModalOpen) {
+      closePreviewModal();
+    }
+
+    setImageUri(null);
+    setImageBase64(null);
+    setImageMimeType(null);
+    setResult(null);
   }
 
   function openPreviewModal() {
@@ -370,6 +383,14 @@ export default function ImageClassifierScreen({
 
         <PrimaryButton onPress={onSelectImage} disabled={isLoading}>
           Select Image
+        </PrimaryButton>
+
+        <PrimaryButton
+          onPress={onReset}
+          disabled={isLoading || !hasDataToReset}
+          variant="outline"
+          style={styles.resetButton}>
+          Reload
         </PrimaryButton>
 
         <Animated.View
@@ -662,6 +683,9 @@ const styles = StyleSheet.create({
   },
   classifyButton: {
     marginTop: 2,
+  },
+  resetButton: {
+    marginTop: 10,
   },
   resultCard: {
     marginTop: 4,

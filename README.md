@@ -52,6 +52,13 @@ This app runs on-device, so any client-side API key can be extracted from the ap
 
 - If you change `.env`, restart the Expo dev server so `process.env.EXPO_PUBLIC_*` is refreshed.
 
+## Backend (Excel audit log)
+
+This repo also includes a small Python backend that accepts image uploads + AI analysis results and appends them to an Excel `.xlsx` file with the image embedded as a thumbnail.
+
+- Backend docs: `backend/README.md`
+- API endpoint: `POST /analysis` (multipart/form-data)
+
 ## Build an Android APK (recommended)
 
 Expo Go will NOT show your real launcher icon/splash the same way an installed app does. To generate an APK:

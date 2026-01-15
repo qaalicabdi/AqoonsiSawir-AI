@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { SymbolWeight, SymbolViewProps } from 'expo-symbols';
-import { OpaqueColorValue, type StyleProp, type ImageStyle } from 'react-native';
+import { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+import { OpaqueColorValue, type ImageStyle, type StyleProp } from 'react-native';
 
 type IconSymbolName = SymbolViewProps['name'];
 
