@@ -3,15 +3,17 @@ import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Animated,
-    Modal,
-    Platform,
-    Pressable,
-    ScrollView,
-    Share,
-    StyleSheet,
-    View,
+  Animated,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  View,
 } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Reanimated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
@@ -20,8 +22,9 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { ThemedText } from '@/components/themed-text';
 import { useThemeColor } from '@/hooks/use-theme-color';
 import {
-    classifyImageWithGemini,
-    type SupportedImageMimeType,
+  analyzeImageWithGemini,
+  type ImageAnalysisResult,
+  type SupportedImageMimeType,
 } from '@/services/api';
 
 const ACCEPTED_MIME: ReadonlySet<string> = new Set([
@@ -29,6 +32,11 @@ const ACCEPTED_MIME: ReadonlySet<string> = new Set([
   'image/png',
   'image/webp',
 ]);
+
+function clamp(value: number, min: number, max: number) {
+  'worklet';
+  return Math.min(Math.max(value, min), max);
+}
 
 function guessMimeTypeFromUri(uri: string): SupportedImageMimeType | null {
   const lower = uri.toLowerCase();
@@ -46,7 +54,12 @@ function toastError(message: string) {
   });
 }
 
-export default function ImageClassifierScreen() {
+export default function ImageClassifierScreen({
+  mode,
+}: {
+  // Optional legacy prop; the app now runs one combined analysis flow.
+  mode?: 'classify' | 'detect';
+} = {}) {
   const backgroundColor = useThemeColor({ light: '#ffffff', dark: '#0f172a' }, 'background');
   const cardColor = useThemeColor({}, 'card');
   const cardBorderColor = useThemeColor({}, 'cardBorder');
@@ -60,6 +73,15 @@ export default function ImageClassifierScreen() {
   const [imageBase64, setImageBase64] = useState<string | null>(null);
   const [imageMimeType, setImageMimeType] = useState<SupportedImageMimeType | null>(null);
 
+  const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+
+  const zoomScale = useSharedValue(1);
+  const savedZoomScale = useSharedValue(1);
+  const translateX = useSharedValue(0);
+  const translateY = useSharedValue(0);
+  const savedTranslateX = useSharedValue(0);
+  const savedTranslateY = useSharedValue(0);
+
   const [isImageSourceModalOpen, setIsImageSourceModalOpen] = useState(false);
   const [isPermissionModalOpen, setIsPermissionModalOpen] = useState(false);
   const [pendingPermissionSource, setPendingPermissionSource] = useState<
@@ -67,7 +89,7 @@ export default function ImageClassifierScreen() {
   >(null);
 
   const [isLoading, setIsLoading] = useState(false);
-  const [resultText, setResultText] = useState<string>('');
+  const [result, setResult] = useState<ImageAnalysisResult | null>(null);
 
   const resultAnim = useRef(new Animated.Value(0)).current;
   // Used only for subtle scale animation; preview container should always be visible.
@@ -82,7 +104,7 @@ export default function ImageClassifierScreen() {
   }, [imageUri, previewAnim]);
 
   useEffect(() => {
-    if (!resultText) {
+    if (!result) {
       resultAnim.setValue(0);
       return;
     }
@@ -93,7 +115,7 @@ export default function ImageClassifierScreen() {
       duration: 260,
       useNativeDriver: true,
     }).start();
-  }, [resultText, resultAnim]);
+  }, [result, resultAnim]);
 
   const isReadyToClassify = useMemo(() => {
     return Boolean(imageUri && imageBase64 && imageMimeType);
@@ -136,7 +158,7 @@ export default function ImageClassifierScreen() {
     setImageUri(asset.uri);
     setImageBase64(asset.base64);
     setImageMimeType(mime);
-    setResultText('');
+    setResult(null);
   }
 
   async function getPermissionStatus(source: 'camera' | 'library') {
@@ -165,6 +187,83 @@ export default function ImageClassifierScreen() {
   function onSelectImage() {
     setIsImageSourceModalOpen(true);
   }
+
+  function openPreviewModal() {
+    if (!imageUri) return;
+
+    zoomScale.value = 1;
+    savedZoomScale.value = 1;
+    translateX.value = 0;
+    translateY.value = 0;
+    savedTranslateX.value = 0;
+    savedTranslateY.value = 0;
+
+    setIsPreviewModalOpen(true);
+  }
+
+  function closePreviewModal() {
+    setIsPreviewModalOpen(false);
+
+    zoomScale.value = 1;
+    savedZoomScale.value = 1;
+    translateX.value = 0;
+    translateY.value = 0;
+    savedTranslateX.value = 0;
+    savedTranslateY.value = 0;
+  }
+
+  const pinchGesture = useMemo(() => {
+    return Gesture.Pinch()
+      .onUpdate((e) => {
+        zoomScale.value = clamp(savedZoomScale.value * e.scale, 1, 4);
+      })
+      .onEnd(() => {
+        savedZoomScale.value = zoomScale.value;
+        if (zoomScale.value <= 1.02) {
+          zoomScale.value = withTiming(1, { duration: 160 });
+          savedZoomScale.value = 1;
+          translateX.value = withTiming(0, { duration: 160 });
+          translateY.value = withTiming(0, { duration: 160 });
+          savedTranslateX.value = 0;
+          savedTranslateY.value = 0;
+        }
+      });
+  }, [savedZoomScale, savedTranslateX, savedTranslateY, translateX, translateY, zoomScale]);
+
+  const panGesture = useMemo(() => {
+    return Gesture.Pan()
+      .onBegin(() => {
+        savedTranslateX.value = translateX.value;
+        savedTranslateY.value = translateY.value;
+      })
+      .onUpdate((e) => {
+        if (zoomScale.value <= 1.01) return;
+        translateX.value = savedTranslateX.value + e.translationX;
+        translateY.value = savedTranslateY.value + e.translationY;
+      })
+      .onEnd(() => {
+        if (zoomScale.value <= 1.02) {
+          translateX.value = withTiming(0, { duration: 160 });
+          translateY.value = withTiming(0, { duration: 160 });
+          savedTranslateX.value = 0;
+          savedTranslateY.value = 0;
+        }
+      });
+  }, [savedTranslateX, savedTranslateY, translateX, translateY, zoomScale]);
+
+  const combinedGesture = useMemo(() => {
+    return Gesture.Simultaneous(panGesture, pinchGesture);
+  }, [panGesture, pinchGesture]);
+
+  const zoomStyle = useAnimatedStyle(() => {
+    return {
+      transform: [
+        { translateX: translateX.value },
+        { translateY: translateY.value },
+        { scale: zoomScale.value },
+      ],
+    };
+  }, [translateX, translateY, zoomScale]);
 
   function closeImageSourceModal() {
     setIsImageSourceModalOpen(false);
@@ -200,11 +299,11 @@ export default function ImageClassifierScreen() {
 
     setIsLoading(true);
     try {
-      const res = await classifyImageWithGemini({
+      const res = await analyzeImageWithGemini({
         base64Data: imageBase64,
         mimeType: imageMimeType,
       });
-      setResultText(res.text);
+      setResult(res);
     } catch (e: any) {
       if (__DEV__) {
         // Safe to share: does not include the API key.
@@ -217,17 +316,19 @@ export default function ImageClassifierScreen() {
   }
 
   async function onCopyResult() {
-    if (!resultText) return;
-    await Clipboard.setStringAsync(resultText);
+    if (!result) return;
+
+    const formatted = formatResultForSharing(result);
+    await Clipboard.setStringAsync(formatted);
     Toast.show({ type: 'success', text1: 'Copied', text2: 'Result copied to clipboard.' });
   }
 
   async function onShareResult() {
-    if (!resultText) return;
+    if (!result) return;
 
     try {
       await Share.share({
-        message: resultText,
+        message: formatResultForSharing(result),
         title: 'AqoonsiSawir AI Result',
       });
     } catch (e: any) {
@@ -235,6 +336,22 @@ export default function ImageClassifierScreen() {
       if (Platform.OS !== 'web') return;
       toastError(e?.message || 'Failed to share.');
     }
+  }
+
+  function formatResultForSharing(r: ImageAnalysisResult): string {
+    const objects = r.objects.length > 0 ? r.objects : ['Unknown'];
+    const reasons = r.authenticity.reasons.length > 0 ? r.authenticity.reasons : ['No reasons returned.'];
+
+    return [
+      'AqoonsiSawir AI',
+      '',
+      'Object:',
+      ...objects.map((x) => `- ${x}`),
+      `Scene: ${r.scene || 'Unknown'}`,
+      `Authenticity: ${r.authenticity.label}`,
+      'Reasons:',
+      ...reasons.map((x) => `- ${x}`),
+    ].join('\n');
   }
 
   return (
@@ -247,7 +364,7 @@ export default function ImageClassifierScreen() {
             AqoonsiSawir AI
           </ThemedText>
           <ThemedText style={styles.subtitle}>
-            Select an image and let AqoonsiSawir AI describe it.
+            Detect objects, describe the scene, and estimate authenticity (AI-generated or real).
           </ThemedText>
         </View>
 
@@ -272,11 +389,17 @@ export default function ImageClassifierScreen() {
           <Card>
             <View style={styles.previewContainer}>
               {imageUri ? (
-                <Image
-                  source={{ uri: imageUri }}
-                  style={styles.previewImage}
-                  contentFit="cover"
-                />
+                <Pressable
+                  onPress={openPreviewModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open full-screen image preview"
+                  style={styles.previewPressable}>
+                  <Image
+                    source={{ uri: imageUri }}
+                    style={styles.previewImage}
+                    contentFit="contain"
+                  />
+                </Pressable>
               ) : (
                 <View style={styles.previewPlaceholder}>
                   <ThemedText style={styles.placeholderText}>
@@ -293,7 +416,7 @@ export default function ImageClassifierScreen() {
           disabled={!isReadyToClassify}
           loading={isLoading}
           style={styles.classifyButton}>
-          {isLoading ? 'Classifying…' : 'Classify Image'}
+          {isLoading ? 'Analyzing…' : 'Analyze Image'}
         </PrimaryButton>
 
         <Animated.View
@@ -308,11 +431,11 @@ export default function ImageClassifierScreen() {
               },
             ],
           }}>
-          {Boolean(resultText) && (
+          {Boolean(result) && (
             <Card style={styles.resultCard}>
               <View style={styles.resultHeader}>
                 <ThemedText type="subtitle" style={styles.resultTitle}>
-                  Classification Result
+                  Result
                 </ThemedText>
 
                 <View style={styles.resultActions}>
@@ -325,7 +448,53 @@ export default function ImageClassifierScreen() {
                 </View>
               </View>
 
-              <ThemedText style={styles.resultText}>{resultText}</ThemedText>
+              {result ? (
+                <View style={styles.sections}>
+                  <View style={styles.section}>
+                    <ThemedText type="defaultSemiBold" style={styles.sectionLabel}>
+                      Object
+                    </ThemedText>
+                    {result.objects.length > 0 ? (
+                      <View style={styles.bullets}>
+                        {result.objects.slice(0, 12).map((obj) => (
+                          <ThemedText key={obj} style={styles.bulletItem}>
+                            • {obj}
+                          </ThemedText>
+                        ))}
+                      </View>
+                    ) : (
+                      <ThemedText style={styles.resultText}>Unknown</ThemedText>
+                    )}
+                  </View>
+
+                  <View style={styles.section}>
+                    <ThemedText type="defaultSemiBold" style={styles.sectionLabel}>
+                      Scene
+                    </ThemedText>
+                    <ThemedText style={styles.resultText}>{result.scene || 'Unknown'}</ThemedText>
+                  </View>
+
+                  <View style={styles.section}>
+                    <ThemedText type="defaultSemiBold" style={styles.sectionLabel}>
+                      Authenticity
+                    </ThemedText>
+                    <ThemedText style={styles.resultText}>
+                      <ThemedText type="defaultSemiBold" style={styles.authLabel}>
+                        {result.authenticity.label}
+                      </ThemedText>
+                    </ThemedText>
+                    {result.authenticity.reasons.length > 0 ? (
+                      <View style={styles.reasonsList}>
+                        {result.authenticity.reasons.slice(0, 3).map((reason, idx) => (
+                          <ThemedText key={`${idx}-${reason}`} style={styles.reasonItem}>
+                            • {reason}
+                          </ThemedText>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
             </Card>
           )}
         </Animated.View>
@@ -409,6 +578,34 @@ export default function ImageClassifierScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <Modal
+        visible={isPreviewModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closePreviewModal}>
+        <Pressable style={styles.previewModalBackdrop} onPress={closePreviewModal}>
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            style={[styles.previewModalContent, { paddingTop: 12 + insets.top, paddingBottom: 16 + insets.bottom }]}>
+            <View style={styles.previewModalHeader}>
+              <PrimaryButton onPress={closePreviewModal} variant="outline" style={styles.previewCloseButton}>
+                Close
+              </PrimaryButton>
+            </View>
+
+            {imageUri ? (
+              <GestureDetector gesture={combinedGesture}>
+                <View style={styles.previewModalImageArea}>
+                  <Reanimated.View style={[styles.previewModalImageWrap, zoomStyle]}>
+                    <Image source={{ uri: imageUri }} style={styles.previewModalImage} contentFit="contain" />
+                  </Reanimated.View>
+                </View>
+              </GestureDetector>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -425,13 +622,17 @@ const styles = StyleSheet.create({
   header: {
     gap: 6,
     marginTop: 8,
+    alignItems: 'center',
   },
   title: {
     fontSize: 34,
     lineHeight: 36,
+    textAlign: 'center',
   },
   subtitle: {
     opacity: 0.85,
+    textAlign: 'center',
+    maxWidth: 420,
   },
   previewWrap: {
     marginTop: 4,
@@ -439,7 +640,11 @@ const styles = StyleSheet.create({
   previewContainer: {
     overflow: 'hidden',
     borderRadius: 14,
-    height: 220,
+    height: 280,
+  },
+  previewPressable: {
+    width: '100%',
+    height: '100%',
   },
   previewImage: {
     width: '100%',
@@ -484,6 +689,37 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
 
+  sections: {
+    gap: 12,
+  },
+  section: {
+    gap: 6,
+  },
+  sectionLabel: {
+    opacity: 0.9,
+  },
+  reasonsList: {
+    gap: 6,
+    marginTop: 4,
+  },
+  reasonItem: {
+    opacity: 0.92,
+    lineHeight: 20,
+  },
+
+  authLabel: {
+    fontWeight: '800',
+  },
+
+  bullets: {
+    gap: 6,
+    marginTop: 4,
+  },
+  bulletItem: {
+    opacity: 0.92,
+    lineHeight: 20,
+  },
+
   modalBackdrop: {
     flex: 1,
     justifyContent: 'flex-end',
@@ -502,5 +738,36 @@ const styles = StyleSheet.create({
   },
   modalActions: {
     gap: 10,
+  },
+
+  previewModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.95)',
+  },
+  previewModalContent: {
+    flex: 1,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  previewModalHeader: {
+    alignItems: 'flex-end',
+  },
+  previewCloseButton: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+  },
+  previewModalImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewModalImageArea: {
+    flex: 1,
+    width: '100%',
+    overflow: 'hidden',
+  },
+  previewModalImageWrap: {
+    flex: 1,
+    width: '100%',
   },
 });

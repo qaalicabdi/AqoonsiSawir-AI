@@ -1,5 +1,5 @@
-import ImageClassifierScreen from '@/screens/ImageClassifierScreen';
+import HomeScreen from '@/screens/HomeScreen';
 
-export default function HomeScreen() {
-  return <ImageClassifierScreen />;
+export default function TabsHomeScreen() {
+  return <HomeScreen />;
 }

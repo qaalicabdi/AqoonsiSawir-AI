@@ -1,5 +1,9 @@
-import { SymbolView, SymbolViewProps, SymbolWeight } from 'expo-symbols';
-import { StyleProp, ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
+import { SymbolViewProps, SymbolWeight } from 'expo-symbols';
+import { StyleProp, ImageStyle } from 'react-native';
+
+// Use the same icon everywhere in the app.
+const APP_ICON = require('../../assets/images/icon.png');
 
 export function IconSymbol({
   name,
@@ -11,22 +15,18 @@ export function IconSymbol({
   name: SymbolViewProps['name'];
   size?: number;
   color: string;
-  style?: StyleProp<ViewStyle>;
+  style?: StyleProp<ImageStyle>;
   weight?: SymbolWeight;
 }) {
+  void name;
+  void color;
+  void weight;
+
   return (
-    <SymbolView
-      weight={weight}
-      tintColor={color}
-      resizeMode="scaleAspectFit"
-      name={name}
-      style={[
-        {
-          width: size,
-          height: size,
-        },
-        style,
-      ]}
+    <Image
+      source={APP_ICON}
+      style={[{ width: size, height: size }, style]}
+      contentFit="contain"
     />
   );
 }

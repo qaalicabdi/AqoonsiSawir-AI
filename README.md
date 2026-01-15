@@ -1,10 +1,10 @@
-# AI Image Classifier
+# AqoonsiSawir AI
 
 Professional React Native (Expo) mobile app that lets you pick an image (camera or gallery), sends it to Google Gemini (multimodal), and renders a clean result card with:
 
-- Main objects
+- Objects detected
 - Scene description
-- Brief explanation
+- Authenticity check (AI-generated vs Real photo + 2–3 reasons)
 
 ## Requirements
 
@@ -51,3 +51,15 @@ This app runs on-device, so any client-side API key can be extracted from the ap
 ## Troubleshooting
 
 - If you change `.env`, restart the Expo dev server so `process.env.EXPO_PUBLIC_*` is refreshed.
+
+## Build an Android APK (recommended)
+
+Expo Go will NOT show your real launcher icon/splash the same way an installed app does. To generate an APK:
+
+```bash
+npm i -g eas-cli
+eas login
+eas build -p android --profile preview
+```
+
+Download the APK from the EAS link and install it on your phone.
