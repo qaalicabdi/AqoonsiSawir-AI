@@ -1,0 +1,53 @@
+# AI Image Classifier
+
+Professional React Native (Expo) mobile app that lets you pick an image (camera or gallery), sends it to Google Gemini (multimodal), and renders a clean result card with:
+
+- Main objects
+- Scene description
+- Brief explanation
+
+## Requirements
+
+- Node.js + npm
+- Expo CLI (via `npx expo` is fine)
+- A Google Gemini API key
+
+## Setup
+
+1) Install dependencies
+
+```bash
+npm install
+```
+
+2) Configure your API key
+
+- Copy `.env.example` to `.env`
+- Set `EXPO_PUBLIC_GEMINI_API_KEY`
+
+```bash
+cp .env.example .env
+```
+
+3) Start the app
+
+```bash
+npx expo start
+```
+
+Open in Expo Go or a simulator/emulator.
+
+## Notes on API keys
+
+This app runs on-device, so any client-side API key can be extracted from the app bundle. For production use, put Gemini behind your own backend (or use short-lived tokens / proxy) and enforce auth + rate limits.
+
+## Project structure
+
+- `app/` Expo Router routes
+- `screens/` Screen-level UI
+- `components/` Reusable UI components
+- `services/` API client (Gemini)
+
+## Troubleshooting
+
+- If you change `.env`, restart the Expo dev server so `process.env.EXPO_PUBLIC_*` is refreshed.
