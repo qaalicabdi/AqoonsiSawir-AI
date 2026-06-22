@@ -1,5 +1,6 @@
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -129,38 +130,60 @@ export default function ImageClassifierScreen({
         ? ImagePicker.launchCameraAsync
         : ImagePicker.launchImageLibraryAsync;
 
+    // Request only the URI from the picker; we'll downscale & get base64 via ImageManipulator.
     const res = await pickerFn({
       mediaTypes: 'images',
-      base64: true,
-      quality: 0.8,
+      base64: false,
+      quality: 0.9,
       allowsEditing: false,
     });
 
     if (res.canceled) return;
 
     const asset = res.assets?.[0];
-    if (!asset?.uri || !asset.base64) {
+    if (!asset?.uri) {
       toastError('Could not read the selected image.');
       return;
     }
 
-    const mimeFromAsset =
-      typeof asset.mimeType === 'string' && ACCEPTED_MIME.has(asset.mimeType)
-        ? (asset.mimeType as SupportedImageMimeType)
-        : null;
+    // Estimate and downscale on-device to reduce upload size and speed up Gemini.
+    try {
+      const TARGET_MAX_DIM = 1024; // max width/height in pixels
+      const actions: any[] = [];
 
-    const mimeFromUri = guessMimeTypeFromUri(asset.uri);
-    const mime = mimeFromAsset ?? mimeFromUri;
+      const width = typeof asset.width === 'number' ? asset.width : undefined;
+      const height = typeof asset.height === 'number' ? asset.height : undefined;
 
-    if (!mime) {
-      toastError('Unsupported file type. Use jpg, jpeg, png, or webp.');
-      return;
+      if (width && height) {
+        const maxDim = Math.max(width, height);
+        if (maxDim > TARGET_MAX_DIM) {
+          const ratio = TARGET_MAX_DIM / maxDim;
+          actions.push({ resize: { width: Math.round(width * ratio), height: Math.round(height * ratio) } });
+        }
+      } else {
+        // if dimensions missing, still attempt a conservative resize to TARGET_MAX_DIM width
+        actions.push({ resize: { width: TARGET_MAX_DIM } });
+      }
+
+      const manip = await ImageManipulator.manipulateAsync(
+        asset.uri,
+        actions,
+        { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true }
+      );
+
+      if (!manip || !manip.base64) {
+        toastError('Failed to process image before upload.');
+        return;
+      }
+
+      setImageUri(manip.uri ?? asset.uri);
+      setImageBase64(manip.base64);
+      setImageMimeType('image/jpeg');
+      setResult(null);
+    } catch (err: any) {
+      console.error('Image manipulation failed', err);
+      toastError('Failed to process image. Try a smaller image or retry.');
     }
-
-    setImageUri(asset.uri);
-    setImageBase64(asset.base64);
-    setImageMimeType(mime);
-    setResult(null);
   }
 
   async function getPermissionStatus(source: 'camera' | 'library') {
